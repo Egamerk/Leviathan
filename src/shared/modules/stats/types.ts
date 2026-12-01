@@ -1,4 +1,4 @@
-/** The five main stats (Trello: Main Systems → Main Stats). */
+/** The five main stats (Trello: Limbs/Body → MAIN STATS). */
 export const MAIN_STATS = ["strength", "dexterity", "endurance", "occult", "connection"] as const;
 
 export type MainStat = (typeof MAIN_STATS)[number];
@@ -23,8 +23,20 @@ export interface DerivedStats {
 	readonly combatMoveStuds: number;
 	readonly physicalAilmentResistance: number;
 
+	/** Max carry weight in "u", before limb injuries (see shared/modules/body). */
+	readonly carryCapacity: number;
+	/** Max Pain before it's capped (base 100). */
+	readonly maxPain: number;
+	/** Fraction of incoming pain Endurance removes (0..maxPainReduction). */
+	readonly painReduction: number;
+
 	// Mind
-	readonly sanity: number;
+	/** Sanity added by Occult / Connection. Universal passives check this ("7 Sanity"). */
+	readonly sanityBonus: number;
+	/** 100 + sanityBonus. */
+	readonly maxSanity: number;
+	readonly maxBrainIntegrity: number;
+	readonly maxConsciousness: number;
 	readonly depthAffinity: number;
 	readonly ailmentPotency: number;
 	readonly mentalAilmentResistance: number;

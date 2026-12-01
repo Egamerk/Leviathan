@@ -10,8 +10,8 @@ type Handler = (player: Player, args: string[]) => void;
  *  1. A TextChatCommand under TextChatService. When Roblox matches it, the
  *     message is swallowed (not shown in chat).
  *  2. Player.Chatted on the server, which fires for any message that was
- *     actually sent (new and legacy chat). If route 1 handled the message it
- *     was never sent, so a command can't run twice.
+ *     actually sent (new and legacy chat). Studio has been seen firing both
+ *     for one message, so `run` skips an immediate repeat.
  */
 const handlers = new Map<string, Handler>();
 let chattedHooked = false;
@@ -30,11 +30,23 @@ function warnIfLegacyChat() {
 	);
 }
 
+/**
+ * Last command each player ran. In practice Studio can fire BOTH routes for one
+ * message (TextChatCommand and Chatted), so a repeat of the same message within
+ * a moment is treated as the same send and skipped.
+ */
+const lastRun = new Map<Player, { message: string; at: number }>();
+const DUPLICATE_WINDOW = 0.5;
+
 function run(player: Player, message: string, via: string): boolean {
 	const words = message.split(" ").filter((word) => word !== "");
 	const alias = words[0]?.lower();
 	const handler = alias !== undefined ? handlers.get(alias) : undefined;
 	if (handler === undefined) return false;
+	const now = os.clock();
+	const last = lastRun.get(player);
+	if (last !== undefined && last.message === message && now - last.at < DUPLICATE_WINDOW) return true;
+	lastRun.set(player, { message, at: now });
 	Log.Info("{Player} ran {Message} (via {Route})", player.Name, message, via);
 	handler(
 		player,
@@ -47,6 +59,7 @@ function hookChatted() {
 	if (chattedHooked) return;
 	chattedHooked = true;
 	const hook = (player: Player) => player.Chatted.Connect((message) => run(player, message, "Chatted"));
+	Players.PlayerRemoving.Connect((player) => lastRun.delete(player));
 	Players.PlayerAdded.Connect(hook);
 	for (const player of Players.GetPlayers()) hook(player);
 }

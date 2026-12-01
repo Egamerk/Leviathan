@@ -1,4 +1,5 @@
 import { atom } from "@rbxts/charm";
+import type { BodyState } from "shared/modules/body/types";
 import type { PlayerData } from "shared/schemas/player-data";
 import type { Vitals } from "shared/schemas/vitals";
 
@@ -15,6 +16,9 @@ export const playerDataAtom = atom<ReadonlyMap<number, PlayerData>>(new Map());
 
 /** userId → current resource pools (owned by VitalsService). */
 export const vitalsAtom = atom<ReadonlyMap<number, Vitals>>(new Map());
+
+/** userId → character stats: pain, blood, limbs… (owned by BodyService). */
+export const bodyAtom = atom<ReadonlyMap<number, BodyState>>(new Map());
 
 /** Immutable map update helper: returns a copy with `key` set (or removed when `value` is undefined). */
 export function withEntry<K, V>(map: ReadonlyMap<K, V>, key: K, value: V | undefined): ReadonlyMap<K, V> {

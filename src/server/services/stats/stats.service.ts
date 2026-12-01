@@ -8,8 +8,10 @@ import {
 	checkAllocation,
 	type DerivedStats,
 	deriveStats,
+	emptyStats,
 	type MainStat,
 } from "shared/modules/stats";
+import { StatsConfig } from "shared/config/stats";
 
 /**
  * Server API for base stats. Stat data lives in PlayerData (persisted and
@@ -53,6 +55,33 @@ export class StatsService implements OnStart {
 			},
 		}));
 		return undefined;
+	}
+
+	/**
+	 * Take points back out of a stat (respec). They return to unspent points
+	 * unless `keepPoints` is false (dev tools). Returns how many were removed.
+	 */
+	public refund(player: Player, stat: MainStat, amount: number, keepPoints = true): number {
+		const data = this.playerData.get(player);
+		if (data === undefined || amount < 1 || amount % 1 !== 0) return 0;
+		const refunded = math.min(amount, data.stats.allocated[stat]);
+		if (refunded === 0) return 0;
+		this.playerData.update(player, (current) => ({
+			...current,
+			stats: {
+				allocated: { ...current.stats.allocated, [stat]: current.stats.allocated[stat] - refunded },
+				unspentPoints: current.stats.unspentPoints + (keepPoints ? refunded : 0),
+			},
+		}));
+		return refunded;
+	}
+
+	/** Clear every allocated point and unspent point back to a new character's (wipe). */
+	public resetStats(player: Player): boolean {
+		return this.playerData.update(player, (current) => ({
+			...current,
+			stats: { allocated: emptyStats(), unspentPoints: StatsConfig.startingStatPoints },
+		}));
 	}
 
 	/** Award stat points (Trello: completed Contracts grant Stat Points). */

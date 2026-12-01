@@ -1,4 +1,5 @@
 import { atom } from "@rbxts/charm";
+import type { BodyState } from "shared/modules/body/types";
 import type { PlayerData } from "shared/schemas/player-data";
 import type { Vitals } from "shared/schemas/vitals";
 
@@ -16,6 +17,7 @@ import type { Vitals } from "shared/schemas/vitals";
 // ── Synced from server (see shared/schemas/synced-state.ts) ─────────────────
 export const playerDataAtom = atom<PlayerData | undefined>(undefined);
 export const vitalsAtom = atom<Vitals | undefined>(undefined);
+export const bodyAtom = atom<BodyState | undefined>(undefined);
 
 // ── Local ────────────────────────────────────────────────────────────────────
 

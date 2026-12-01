@@ -9,4 +9,5 @@ export const GameConfig = {
 	profileKeyPrefix: "Player_",
 } as const;
 
+export { BodyConfig } from "./body";
 export { StatsConfig } from "./stats";

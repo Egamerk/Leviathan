@@ -1,5 +1,6 @@
 import React, { useState } from "@rbxts/react";
 import { vitalsAtom } from "client/store";
+import { inventoryOpenAtom } from "client/store/inventory";
 import { auxiliaryFractionAtom, localStatsAtom, staminaFractionAtom } from "client/store/stats";
 import { useAtom } from "client/ui/hooks/use-atom";
 import { HealthBar } from "./health-bar";
@@ -22,12 +23,14 @@ export function Hud() {
 	const stamina = useAtom(staminaFractionAtom);
 	const stats = useAtom(localStatsAtom);
 	const vitals = useAtom(vitalsAtom);
+	const inventoryOpen = useAtom(inventoryOpenAtom);
 	const [hovered, setHovered] = useState<HudElement | undefined>(undefined);
 	const onHover = (element: HudElement | undefined, toggle?: boolean) =>
 		setHovered((current) => (toggle ? (current === element ? undefined : element) : element));
 
 	return (
-		<screengui key="Hud" ResetOnSpawn={false} ZIndexBehavior={Enum.ZIndexBehavior.Sibling}>
+		// Hidden while the inventory is open, so the panel and hotbar have the screen to themselves.
+		<screengui key="Hud" Enabled={!inventoryOpen} ResetOnSpawn={false} ZIndexBehavior={Enum.ZIndexBehavior.Sibling}>
 			<frame
 				key="Cluster"
 				AnchorPoint={new Vector2(0.5, 1)}

@@ -83,8 +83,6 @@ export const HotbarConfig = {
 	gap: 0.1,
 	/** Bottom of the hotbar, as a fraction of screen height from the bottom (under the vitals HUD). */
 	bottom: 0.015,
-	/** How far the equipped slot rises, as a fraction of a slot. */
-	equippedLift: 0.12,
 } as const;
 
 export const InventoryConfig = {
@@ -95,8 +93,6 @@ export const InventoryConfig = {
 	top: 0.04,
 	bottom: 0.04,
 	left: 0.012,
-	/** Tile size as a fraction of screen height. */
-	tileSize: 0.06,
 	/**
 	 * Panel background, 9-sliced. Uses the uploaded `InventoryPanel` image once it is in
 	 * images.csv (art: assets/ui/source/InventoryPanel.png); until then a plain frame.

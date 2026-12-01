@@ -5,6 +5,9 @@ import { createRegistry } from "./registry";
  * Trello: Universal Passives - Main Stats. A passive is unlocked while ALL its
  * requirements are met. `modifiers` are added to derived stats; other systems
  * check for a passive by id (e.g. combat checks "Riposte").
+ *
+ * PAUSED: these were designed before the character-stats system and are being
+ * reworked. `StatsConfig.passivesEnabled` is false, so none unlock for now.
  */
 export type PassiveRequirement = MainStat | "sanity" | "depthAffinity";
 

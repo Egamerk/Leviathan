@@ -14,9 +14,15 @@ export function totalStats(allocated: Readonly<MainStats>, vessel?: VesselId): M
 	return totals;
 }
 
-function meetsRequirements(def: StatPassiveDef, totals: MainStats, sanity: number, depthAffinity: number): boolean {
+function meetsRequirements(
+	def: StatPassiveDef,
+	totals: MainStats,
+	sanityBonus: number,
+	depthAffinity: number,
+): boolean {
 	for (const [key, required] of pairs(def.requires)) {
-		const value = key === "sanity" ? sanity : key === "depthAffinity" ? depthAffinity : totals[key as MainStat];
+		const value =
+			key === "sanity" ? sanityBonus : key === "depthAffinity" ? depthAffinity : totals[key as MainStat];
 		if (value < required) return false;
 	}
 	return true;
@@ -30,15 +36,15 @@ function meetsRequirements(def: StatPassiveDef, totals: MainStats, sanity: numbe
 export function deriveStats(allocated: Readonly<MainStats>, vessel?: VesselId): DerivedStats {
 	const t = totalStats(allocated, vessel);
 
-	const sanity = t.occult * P.occult.sanity + t.connection * P.connection.sanity;
+	const sanityBonus = t.occult * P.occult.sanity + t.connection * P.connection.sanity;
 	const depthAffinity = t.occult * P.occult.depthAffinity + t.connection * P.connection.depthAffinity;
 
 	const passives = new Array<string>();
 	let passiveParry = 0;
 	let parryChipReduction = 0;
-	for (const id of StatPassives.ids) {
+	for (const id of StatsConfig.passivesEnabled ? StatPassives.ids : []) {
 		const def = StatPassives.get(id);
-		if (!meetsRequirements(def, t, sanity, depthAffinity)) continue;
+		if (!meetsRequirements(def, t, sanityBonus, depthAffinity)) continue;
 		passives.push(id);
 		passiveParry += def.modifiers?.parryStrength ?? 0;
 		parryChipReduction += def.modifiers?.parryChipReduction ?? 0;
@@ -59,8 +65,17 @@ export function deriveStats(allocated: Readonly<MainStats>, vessel?: VesselId): 
 		explorationSpeedMultiplier: 1 + t.dexterity * P.dexterity.explorationSpeed,
 		combatMoveStuds: B.combatMoveStuds + t.dexterity * P.dexterity.combatMoveStuds,
 		physicalAilmentResistance: math.min(t.endurance * P.endurance.physicalAilmentResistance, 1),
+		carryCapacity:
+			B.carryCapacity + t.strength * P.strength.carryCapacity + t.endurance * P.endurance.carryCapacity,
+		maxPain: B.maxPain + t.strength * P.strength.maxPain + t.endurance * P.endurance.maxPain,
+		painReduction: math.min(t.endurance * P.endurance.painReduction, StatsConfig.maxPainReduction),
 
-		sanity,
+		sanityBonus,
+		maxSanity: B.maxSanity + sanityBonus,
+		maxBrainIntegrity:
+			B.maxBrainIntegrity + t.occult * P.occult.brainIntegrity + t.connection * P.connection.brainIntegrity,
+		maxConsciousness:
+			B.maxConsciousness + t.occult * P.occult.consciousness + t.connection * P.connection.consciousness,
 		depthAffinity,
 		ailmentPotency: t.occult * P.occult.ailmentPotency,
 		mentalAilmentResistance: math.min(t.connection * P.connection.mentalAilmentResistance, 1),

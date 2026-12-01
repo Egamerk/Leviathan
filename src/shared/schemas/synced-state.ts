@@ -1,3 +1,4 @@
+import type { BodyState } from "shared/modules/body/types";
 import type { PlayerData } from "./player-data";
 import type { Vitals } from "./vitals";
 
@@ -11,4 +12,6 @@ export interface SyncedState {
 	playerData: PlayerData | undefined;
 	/** The local player's current Health / Stamina / Auxiliary / Reservoir. */
 	vitals: Vitals | undefined;
+	/** The local player's character stats (pain, blood, limbs…). */
+	body: BodyState | undefined;
 }

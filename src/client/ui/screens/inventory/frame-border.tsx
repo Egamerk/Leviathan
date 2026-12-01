@@ -12,6 +12,8 @@ interface FrameBorderProps {
 	/** Tile size in pixels. */
 	tile: number;
 	color?: Color3;
+	/** 0 = solid, 1 = invisible. */
+	transparency?: number;
 	zIndex?: number;
 }
 
@@ -21,7 +23,7 @@ interface FrameBorderProps {
  * stretched. Unlike scaling the whole image down, the lines stay as thick and
  * the ornaments as detailed as in the art.
  */
-export function FrameBorder({ art, tile, color, zIndex }: FrameBorderProps) {
+export function FrameBorder({ art, tile, color, transparency, zIndex }: FrameBorderProps) {
 	if (tile <= 0) return undefined;
 	const k = frameScale(art, tile);
 	const W = art.size;
@@ -44,6 +46,7 @@ export function FrameBorder({ art, tile, color, zIndex }: FrameBorderProps) {
 					BackgroundTransparency={1}
 					Image={art.image}
 					ImageColor3={color}
+					ImageTransparency={transparency}
 					ImageRectOffset={new Vector2(cuts[col], cuts[row])}
 					ImageRectSize={new Vector2(cuts[col + 1] - cuts[col], cuts[row + 1] - cuts[row])}
 					// Round to whole pixels so neighbouring pieces meet without seams.

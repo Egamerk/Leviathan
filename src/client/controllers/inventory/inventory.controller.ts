@@ -1,9 +1,17 @@
 import { Controller, OnStart } from "@flamework/core";
 import Log from "@rbxts/log";
-import { ContextActionService, Players, StarterGui } from "@rbxts/services";
+import { subscribe } from "@rbxts/charm";
+import { ContextActionService, Players, StarterGui, TextChatService } from "@rbxts/services";
 import type { OnCharacterAdded } from "client/lifecycles";
-import { equippedToolAtom, inventoryOpenAtom, toolsAtom } from "client/store/inventory";
+import { equippedToolAtom, hotbarAtom, hotbarSlotOf, inventoryOpenAtom, toolsAtom } from "client/store/inventory";
 import { HotbarConfig, InventoryConfig } from "client/ui/screens/inventory/inventory.config";
+
+/** A writable copy of the hotbar (roblox-ts can't copy a Map with `new Map(map)`). */
+function copyHotbar(): Map<number, Tool> {
+	const copy = new Map<number, Tool>();
+	for (const [slot, tool] of hotbarAtom()) copy.set(slot, tool);
+	return copy;
+}
 
 const SLOT_KEYS: Enum.KeyCode[] = [
 	Enum.KeyCode.One,
@@ -20,8 +28,10 @@ const SLOT_KEYS: Enum.KeyCode[] = [
 
 /**
  * Replaces Roblox's default backpack. Tracks the player's Tools (Backpack +
- * equipped) into `toolsAtom` in the order they were received, binds the
- * hotbar keys (1–9, 0) and the inventory toggle (`), and equips / unequips.
+ * equipped) into `toolsAtom` in the order they were received, and keeps the
+ * hotbar as its own list: a new tool goes on the hotbar while it has room,
+ * otherwise into the inventory, and the player moves tools between them by
+ * dragging. Binds the hotbar keys (1–9, 0) and the inventory toggle (`).
  */
 @Controller()
 export class InventoryController implements OnStart, OnCharacterAdded {
@@ -32,6 +42,7 @@ export class InventoryController implements OnStart, OnCharacterAdded {
 
 	public onStart(): void {
 		this.disableDefaultBackpack();
+		subscribe(inventoryOpenAtom, (open) => this.setChatHidden(open));
 
 		this.player.ChildAdded.Connect((child) => {
 			if (child.IsA("Backpack")) this.watchContainer(child);
@@ -45,7 +56,7 @@ export class InventoryController implements OnStart, OnCharacterAdded {
 				if (state !== Enum.UserInputState.Begin) return Enum.ContextActionResult.Pass;
 				const index = SLOT_KEYS.indexOf(input.KeyCode);
 				if (index === -1 || index >= HotbarConfig.slots) return Enum.ContextActionResult.Pass;
-				this.toggleEquip(toolsAtom()[index]);
+				this.toggleEquip(hotbarAtom().get(index));
 				return Enum.ContextActionResult.Sink;
 			},
 			false,
@@ -74,6 +85,54 @@ export class InventoryController implements OnStart, OnCharacterAdded {
 		if (!tool || !humanoid || humanoid.Health <= 0) return;
 		if (tool.Parent === this.character) humanoid.UnequipTools();
 		else humanoid.EquipTool(tool);
+	}
+
+	/**
+	 * Puts `tool` in hotbar `slot`. If another tool is there: when `tool` came
+	 * from another hotbar slot the two swap; when it came from the inventory the
+	 * other tool goes back to the inventory.
+	 */
+	public moveToHotbar(tool: Tool, slot: number): void {
+		if (slot < 0 || slot >= HotbarConfig.slots) return;
+		const hotbar = copyHotbar();
+		const from = hotbarSlotOf(hotbar, tool);
+		const occupant = hotbar.get(slot);
+		if (from !== undefined) {
+			hotbar.delete(from);
+			if (occupant !== undefined && occupant !== tool) hotbar.set(from, occupant);
+		}
+		hotbar.set(slot, tool);
+		hotbarAtom(hotbar);
+	}
+
+	/** Takes `tool` off the hotbar; it shows in the inventory instead. */
+	public moveToInventory(tool: Tool): void {
+		const hotbar = copyHotbar();
+		const slot = hotbarSlotOf(hotbar, tool);
+		if (slot === undefined) return;
+		hotbar.delete(slot);
+		hotbarAtom(hotbar);
+	}
+
+	/**
+	 * Roblox's chat window sits over the top of the inventory panel and keeps
+	 * catching clicks even after it fades, so it is hidden while the inventory is
+	 * open. On close it goes back to how it was (left off if it was already off).
+	 */
+	private chatWasEnabled?: { window: boolean; inputBar: boolean };
+
+	private setChatHidden(hidden: boolean): void {
+		const window = TextChatService.FindFirstChildOfClass("ChatWindowConfiguration");
+		const inputBar = TextChatService.FindFirstChildOfClass("ChatInputBarConfiguration");
+		if (hidden) {
+			this.chatWasEnabled = { window: window?.Enabled ?? false, inputBar: inputBar?.Enabled ?? false };
+			if (window) window.Enabled = false;
+			if (inputBar) inputBar.Enabled = false;
+		} else if (this.chatWasEnabled) {
+			if (window) window.Enabled = this.chatWasEnabled.window;
+			if (inputBar) inputBar.Enabled = this.chatWasEnabled.inputBar;
+			this.chatWasEnabled = undefined;
+		}
 	}
 
 	/** The core backpack can't be disabled until the core scripts have loaded, so retry briefly. */
@@ -113,11 +172,19 @@ export class InventoryController implements OnStart, OnCharacterAdded {
 						this.watched.get(tool)?.Disconnect();
 						this.watched.delete(tool);
 						toolsAtom((tools) => tools.filter((t) => t !== tool));
+						this.moveToInventory(tool);
 						this.refreshEquipped();
 					});
 				}),
 			);
 			toolsAtom((tools) => [...tools, tool]);
+			// A new tool takes the first empty hotbar slot, or goes to the inventory if there is none.
+			for (let slot = 0; slot < HotbarConfig.slots; slot++) {
+				if (!hotbarAtom().has(slot)) {
+					this.moveToHotbar(tool, slot);
+					break;
+				}
+			}
 		}
 		this.refreshEquipped();
 	}
