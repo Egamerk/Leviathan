@@ -10,4 +10,5 @@ export const GameConfig = {
 } as const;
 
 export { BodyConfig } from "./body";
+export { FootstepsConfig } from "./footsteps";
 export { StatsConfig } from "./stats";

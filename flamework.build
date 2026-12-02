@@ -25,7 +25,8 @@
 		"leviathan:out/server/services/dev/items-command.service@ItemsCommandService": "server/services/dev/items-command.service@ItemsCommandService",
 		"leviathan:out/server/services/body/body.service@BodyService": "server/services/body/body.service@BodyService",
 		"leviathan:out/server/services/dev/body-command.service@BodyCommandService": "server/services/dev/body-command.service@BodyCommandService",
-		"leviathan:out/shared/modules/body/context@BodyContext": "shared/modules/body/context@BodyContext"
+		"leviathan:out/shared/modules/body/context@BodyContext": "shared/modules/body/context@BodyContext",
+		"leviathan:out/client/controllers/world/footsteps.controller@FootstepsController": "client/controllers/world/footsteps.controller@FootstepsController"
 	},
 	"metadata": {
 		"globs": {
@@ -33,6 +34,7 @@
 				"src/shared/components/**/*.component.ts": [],
 				"src/client/controllers/**/*.controller.ts": [
 					"out/client/controllers/world/lighting.controller.lua",
+					"out/client/controllers/world/footsteps.controller.lua",
 					"out/client/controllers/stats/stats.controller.lua",
 					"out/client/controllers/inventory/inventory.controller.lua",
 					"out/client/controllers/core/state-sync.controller.lua",
