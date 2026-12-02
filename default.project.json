@@ -74,15 +74,6 @@
 			}
 		},
 
-		"Lighting": {
-			"$className": "Lighting",
-			"$properties": {
-				"GlobalShadows": true,
-				"Outlines": false,
-				"Technology": "Future"
-			}
-		},
-
 		"HttpService": {
 			"$className": "HttpService",
 			"$properties": {

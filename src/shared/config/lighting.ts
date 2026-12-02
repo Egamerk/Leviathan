@@ -86,16 +86,17 @@ export const LightingPresets = {
 	 */
 	Cathedral: {
 		lighting: {
-			Ambient: rgb(26, 32, 58),
-			OutdoorAmbient: rgb(60, 72, 120),
+			// Lifted so enclosed rooms (the submarine) stay readable without sunlight.
+			Ambient: rgb(46, 54, 86),
+			OutdoorAmbient: rgb(70, 82, 130),
 			Brightness: 2.2,
 			ClockTime: 16.8,
 			GeographicLatitude: 35,
 			ColorShift_Top: rgb(150, 175, 255),
 			ColorShift_Bottom: rgb(20, 26, 60),
-			EnvironmentDiffuseScale: 0.4,
-			EnvironmentSpecularScale: 0.6,
-			ExposureCompensation: -0.15,
+			EnvironmentDiffuseScale: 0.6,
+			EnvironmentSpecularScale: 0.8,
+			ExposureCompensation: 0.35,
 		},
 		atmosphere: {
 			Density: 0.42,
@@ -105,17 +106,17 @@ export const LightingPresets = {
 			Glare: 0.35,
 			Haze: 2.4,
 		},
-		colorCorrection: { Brightness: 0.02, Contrast: 0.16, Saturation: -0.12, TintColor: rgb(200, 214, 255) },
-		bloom: { Intensity: 0.85, Size: 32, Threshold: 1.15 },
+		colorCorrection: { Brightness: 0.03, Contrast: 0.1, Saturation: -0.04, TintColor: rgb(214, 224, 255) },
+		bloom: { Intensity: 0.6, Size: 28, Threshold: 0.95 },
 		sunRays: { Intensity: 0.12, Spread: 0.65 },
-		depthOfField: { FarIntensity: 0.18, FocusDistance: 40, InFocusRadius: 80, NearIntensity: 0 },
+		depthOfField: { FarIntensity: 0.1, FocusDistance: 25, InFocusRadius: 45, NearIntensity: 0 },
 	},
 } satisfies Record<string, LightingPreset>;
 
 export type LightingPresetName = keyof typeof LightingPresets;
 
 /** Preset used outside every zone. */
-export const LightingDefault: LightingPresetName = "Corridor";
+export const LightingDefault: LightingPresetName = "Cathedral";
 
 /** Seconds to blend from one preset to the next. */
 export const LightingBlendSeconds = 1.6;
