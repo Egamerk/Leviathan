@@ -10,10 +10,18 @@ import {
 } from "@rbxts/services";
 import { FootstepSounds } from "shared/assets/sounds";
 import { FootstepsConfig } from "shared/config/footsteps";
-import { landingImpact, type PrintParams, printParams, profileFor, stepImpact } from "shared/modules/footsteps";
+import {
+	landingHeight,
+	landingImpact,
+	landingScale,
+	type PrintParams,
+	printParams,
+	profileFor,
+	stepImpact,
+} from "shared/modules/footsteps";
 
 type Foot = "Left" | "Right";
-type TemplateKind = "left" | "right" | "crater";
+type TemplateKind = "left" | "right" | "landing";
 
 /** Per-foot gait tracking (see `updateFeet`). */
 interface FootState {
@@ -181,7 +189,7 @@ export class FootstepsController implements OnStart {
 					state.lastStep = now;
 					state.sinceStep = 0;
 					state.distance = 0;
-					this.land(state, impact);
+					this.land(state, impact, landedFrom);
 					state.feet.Left.printed = true;
 					state.feet.Right.printed = true;
 					continue;
@@ -275,41 +283,29 @@ export class FootstepsController implements OnStart {
 		}
 	}
 
-	private land(state: Tracked, impact: number): void {
-		const left = this.step(state, "Left", impact);
-		const right = this.step(state, "Right", impact, undefined, true);
-		if (impact < FootstepsConfig.craterMinImpact) return;
-		const hit = left ?? right;
+	/** A landing: one print under the body instead of two, sized by how fast (so how far) the character fell. */
+	private land(state: Tracked, impact: number, fallSpeed: number): void {
+		const hit = this.groundBelow(state.root.Position);
 		if (hit === undefined) return;
+		this.playStepSound(hit, impact);
+		if (!leavesPrints(hit.Material)) return;
 		const profile = profileFor(hit.Material);
-		if (!profile?.crater) return;
 		const params = printParams(profile, impact);
-		if (params === undefined) return;
-		// Centred between the feet when both found ground.
-		const position = left && right ? left.Position.Lerp(right.Position, 0.5) : hit.Position;
-		this.place("crater", position, hit, state.root, params, profile.shadow, impact);
+		params.scale *= landingScale(fallSpeed);
+		params.heightScale = landingHeight(fallSpeed);
+		this.place("landing", hit.Position, hit, state.root, params, profile.shadow, impact, true);
 	}
 
-	/** Places one foot's print. Returns the ground hit (even when the material takes no print). */
-	private step(state: Tracked, foot: Foot, impact: number, at?: Vector3, silent = false): RaycastResult | undefined {
+	/** Places one foot's print, with its sound. */
+	private step(state: Tracked, foot: Foot, impact: number, at?: Vector3): void {
 		const footPos = at ?? this.footPosition(state, foot);
 		const hit = this.groundBelow(new Vector3(footPos.X, state.root.Position.Y, footPos.Z));
-		if (hit === undefined) return undefined;
-		if (!silent) this.playStepSound(hit, impact);
+		if (hit === undefined) return;
+		this.playStepSound(hit, impact);
+		if (!leavesPrints(hit.Material)) return;
 		const profile = profileFor(hit.Material);
-		const params = printParams(profile, impact);
-		if (params !== undefined && profile !== undefined) {
-			this.place(
-				foot === "Left" ? "left" : "right",
-				hit.Position,
-				hit,
-				state.root,
-				params,
-				profile.shadow,
-				impact,
-			);
-		}
-		return hit;
+		const kind = foot === "Left" ? "left" : "right";
+		this.place(kind, hit.Position, hit, state.root, printParams(profile, impact), profile.shadow, impact);
 	}
 
 	/** A random variation of the surface's footstep sound, from the spot the foot landed. */
@@ -362,6 +358,7 @@ export class FootstepsController implements OnStart {
 		params: PrintParams,
 		shadow: Color3 | undefined,
 		impact: number,
+		landing = false,
 	): void {
 		const pool = this.pool(kind);
 		const part = this.take(pool);
@@ -379,26 +376,29 @@ export class FootstepsController implements OnStart {
 		// Solid prints read as pressed in; a see-through one looks like glass. How
 		// strong the print is shows as how deep it is instead.
 		const strength = 1 - params.transparency;
-		const heightScale = appearance ? c.printHeightMin + (c.printHeightMax - c.printHeightMin) * strength : 1;
+		const heightScale =
+			(c.printHeightMin + (c.printHeightMax - c.printHeightMin) * strength) * (params.heightScale ?? 1);
 		const jitter = 1 + this.rng.NextNumber(-c.printSizeJitter, c.printSizeJitter);
 		const size = pool.baseSize.mul(new Vector3(params.scale * jitter, heightScale, params.scale * jitter));
 		const yaw = CFrame.Angles(0, math.rad(this.rng.NextNumber(-c.printYawJitter, c.printYawJitter)), 0);
 		part.Size = size;
 		part.CFrame = CFrame.fromMatrix(position.add(normal.mul(size.Y / 2 + SURFACE_LIFT)), right, normal).mul(yaw);
 		const ground = this.surfaceColor(hit);
-		part.Color = ground.Lerp(shadow ?? new Color3(0, 0, 0), params.darken);
 		if (appearance) {
 			// A SurfaceAppearance ignores part colour, and its texture darkens whatever tint it gets.
 			const tint = ground.Lerp(new Color3(1, 1, 1), c.textureTintLighten);
 			pcall(() => (appearance.Color = tint.Lerp(shadow ?? new Color3(0, 0, 0), params.darken * 0.4)));
 			part.Transparency = 0;
 		} else {
-			// Matte, textured like the ground. Shiny plastic reads lighter than the surface.
+			// The ground's own colour, material and variant: the mesh's shape is the print.
+			part.Color = ground;
 			if (!pcall(() => (part.Material = hit.Material))[0]) part.Material = Enum.Material.Fabric;
-			part.Transparency = params.transparency;
+			const surface = hit.Instance;
+			part.MaterialVariant = surface.IsA("BasePart") && !surface.IsA("Terrain") ? surface.MaterialVariant : "";
+			part.Transparency = 0;
 		}
 		part.Parent = this.folder;
-		this.emitDust(part, root, ground, impact);
+		this.emitDust(part, root, ground, impact, landing);
 
 		const id = (this.generation.get(part) ?? 0) + 1;
 		this.generation.set(part, id);
@@ -413,17 +413,30 @@ export class FootstepsController implements OnStart {
 		});
 	}
 
-	/** Fires the print's dust in the ground's colour, drifting opposite to the way the character moves. */
-	private emitDust(part: BasePart, root: BasePart, ground: Color3, impact: number): void {
+	/**
+	 * Fires the print's dust in the ground's colour, drifting opposite to the way
+	 * the character moves. Landings fire only `landingDustEmitter` (when the print
+	 * has one); ordinary steps fire every other emitter.
+	 */
+	private emitDust(part: BasePart, root: BasePart, ground: Color3, impact: number, landing: boolean): void {
 		const velocity = root.AssemblyLinearVelocity;
 		let moving = new Vector3(velocity.X, 0, velocity.Z);
 		if (moving.Magnitude < 0.5) moving = root.CFrame.LookVector.mul(new Vector3(1, 0, 1));
 		if (moving.Magnitude < 1e-3) return;
 		const back = moving.Unit.mul(-1);
-		const color = new ColorSequence(ground.Lerp(new Color3(1, 1, 1), FootstepsConfig.dustLighten));
+		const color = new ColorSequence(ground);
 		const c = FootstepsConfig;
+		// The print's back edge (+Z; the print faces -Z), on its top surface. Set per
+		// print because attachments don't move when the part is resized.
+		const heel = new Vector3(0, part.Size.Y / 2, part.Size.Z * c.dustHeelOffset);
+		const largeName = c.landingDustEmitter;
+		const hasLarge = part.FindFirstChild(largeName, true)?.IsA("ParticleEmitter") === true;
 		for (const emitter of part.GetDescendants()) {
 			if (!emitter.IsA("ParticleEmitter")) continue;
+			const isLarge = emitter.Name === largeName;
+			if (landing && hasLarge ? !isLarge : isLarge) continue;
+			const holder = emitter.Parent;
+			if (holder?.IsA("Attachment")) holder.Position = heel;
 			const drift = (emitter.GetAttribute("DustDrift") as number | undefined) ?? 1;
 			const count = (emitter.GetAttribute("EmitCount") as number | undefined) ?? 1;
 			emitter.Color = color;
@@ -457,16 +470,14 @@ export class FootstepsController implements OnStart {
 	private pool(kind: TemplateKind): Pool {
 		const existing = this.pools.get(kind);
 		if (existing) return existing;
-		const isCrater = kind === "crater";
-		const own = this.template(kind);
-		const template = own ?? this.template(isCrater ? "left" : kind === "right" ? "left" : "right");
-		let baseSize = isCrater ? FootstepsConfig.fallbackCraterSize : FootstepsConfig.fallbackPrintSize;
-		if (template) baseSize = isCrater && !own ? template.Size.mul(FootstepsConfig.craterScale) : template.Size;
+		const isLanding = kind === "landing";
+		const template = this.template(kind) ?? this.template(kind === "left" ? "right" : "left");
+		const baseSize = template ? template.Size : FootstepsConfig.fallbackPrintSize;
 		const dust = this.dustSource();
 		const pool: Pool = {
 			parts: [],
 			next: 0,
-			cap: isCrater ? FootstepsConfig.maxCraters : FootstepsConfig.maxPrints,
+			cap: isLanding ? FootstepsConfig.maxLandings : FootstepsConfig.maxPrints,
 			baseSize,
 			make: () => {
 				const part = prepare(template ? template.Clone() : makeOval());
@@ -505,6 +516,11 @@ export class FootstepsController implements OnStart {
 		}
 		return undefined;
 	}
+}
+
+/** Whether this surface gets prints and dust (see `FootstepsConfig.printMaterials`). */
+function leavesPrints(material: Enum.Material): boolean {
+	return FootstepsConfig.printMaterials.includes(material.Name);
 }
 
 /** Stand-in print: a flat ellipse. */

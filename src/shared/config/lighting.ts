@@ -16,6 +16,30 @@
  * the mood around them: ambient darkness, fog, colour grading and glow.
  */
 
+import { OceanTopFrames } from "shared/assets/skies";
+
+/**
+ * Animates the top face (SkyboxUp) of the place's own Sky, the one saved
+ * under Lighting in Studio; its other faces stay as they are. The original
+ * top face comes back when the preset ends.
+ */
+export interface AnimatedSky {
+	/** SkyboxUp frames, played in order and looped. */
+	up: ReadonlyArray<string>;
+	/** Frames per second. */
+	fps: number;
+}
+
+/**
+ * A preset that keeps the lighting exactly as set in Studio (the Lighting
+ * service's properties and Atmosphere as saved with the place), with the
+ * controller's own post effects neutral, plus an optional animated sky.
+ */
+export interface StudioLightingPreset {
+	studio: true;
+	sky?: AnimatedSky;
+}
+
 export interface LightingPreset {
 	/** Lighting service. */
 	lighting: {
@@ -111,7 +135,12 @@ export const LightingPresets = {
 		sunRays: { Intensity: 0.12, Spread: 0.65 },
 		depthOfField: { FarIntensity: 0.1, FocusDistance: 25, InFocusRadius: 45, NearIntensity: 0 },
 	},
-} satisfies Record<string, LightingPreset>;
+	/**
+	 * Under the sea: the lighting stays exactly as set in Studio, and the top of
+	 * the place's Sky plays the ocean surface seen from below, on a loop.
+	 */
+	Ocean: { studio: true, sky: { up: OceanTopFrames, fps: 12 } },
+} satisfies Record<string, LightingPreset | StudioLightingPreset>;
 
 export type LightingPresetName = keyof typeof LightingPresets;
 

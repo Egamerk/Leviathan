@@ -1,7 +1,8 @@
 import { Controller, OnStart } from "@flamework/core";
 import Log from "@rbxts/log";
-import { CollectionService, Lighting, Players, TweenService, Workspace } from "@rbxts/services";
+import { CollectionService, ContentProvider, Lighting, Players, TweenService, Workspace } from "@rbxts/services";
 import {
+	type AnimatedSky,
 	isLightingPreset,
 	LightingBlendSeconds,
 	LightingDefault,
@@ -10,6 +11,7 @@ import {
 	type LightingPresetName,
 	LightingPresets,
 	LightingZoneTag,
+	type StudioLightingPreset,
 } from "shared/config/lighting";
 
 /** How often (seconds) to check which zone the player is in. */
@@ -29,17 +31,40 @@ interface Effects {
  * smoothly between presets (see shared/config/lighting.ts for presets,
  * zones and testing).
  *
- * It owns one Atmosphere and its own post effects under Lighting. Other post
- * effects of the same kinds already in Lighting are disabled while playing
- * (not deleted) so they don't stack on top.
+ * It owns its own post effects under Lighting and drives the place's
+ * Atmosphere (or its own, if the place has none).
+ *
+ * A `studio` preset is the lighting as saved in Studio (captured here before
+ * anything changes it): Lighting properties, Atmosphere, the place's own post
+ * effects and Sky. Tuned presets switch the place's effects off and remove its
+ * Sky so the default sky shows. A `studio` preset with an animated `sky` steps
+ * the place Sky's top face through the frames; the original comes back after.
  */
 @Controller()
 export class LightingController implements OnStart {
 	private readonly logger = Log.ForContext(LightingController);
 	private current?: LightingPresetName;
 	private effects!: Effects;
+	/** The lighting as saved in Studio, for `studio` presets. */
+	private studio!: LightingPreset;
+	/** The place's Sky (saved under Lighting) and its own top face. */
+	private placeSky?: Sky;
+	private placeSkyUp = "";
+	/** The place's own post effects under Lighting and whether each was on in Studio. */
+	private readonly placeEffects = new Array<{ effect: PostEffect; enabled: boolean }>();
+	/** Bumped on every sky change so an old frame loop stops. */
+	private skyGeneration = 0;
+	private readonly preloaded = new Set<AnimatedSky>();
 
 	public onStart(): void {
+		this.studio = this.captureStudio();
+		this.placeSky = Lighting.FindFirstChildOfClass("Sky");
+		if (this.placeSky) this.placeSkyUp = this.placeSky.SkyboxUp;
+		for (const child of Lighting.GetChildren()) {
+			if (child.IsA("PostEffect") && !child.Name.find(EFFECT_PREFIX, 1, true)[0]) {
+				this.placeEffects.push({ effect: child, enabled: child.Enabled });
+			}
+		}
 		this.effects = this.createEffects();
 		this.apply(this.target(), 0);
 		task.spawn(() => {
@@ -90,7 +115,8 @@ export class LightingController implements OnStart {
 	}
 
 	private apply(name: LightingPresetName, seconds: number): void {
-		const preset: LightingPreset = LightingPresets[name];
+		const config: LightingPreset | StudioLightingPreset = LightingPresets[name];
+		const preset = "studio" in config ? this.studio : config;
 		this.current = name;
 		this.logger.Info("Lighting: {Preset}", name);
 		const info = new TweenInfo(seconds, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut);
@@ -109,16 +135,90 @@ export class LightingController implements OnStart {
 		tween(this.effects.bloom, preset.bloom);
 		tween(this.effects.sunRays, preset.sunRays);
 		tween(this.effects.depthOfField, preset.depthOfField);
+		const studio = "studio" in config;
+		// The place's own effects and Sky belong to the Studio look; tuned presets
+		// hide them, so their grade doesn't stack and the default (sunny) sky shows.
+		for (const { effect, enabled } of this.placeEffects) effect.Enabled = studio && enabled;
+		if (this.placeSky) this.placeSky.Parent = studio ? Lighting : undefined;
+		this.applySky(studio ? config.sky : undefined);
+	}
+
+	/**
+	 * Lighting as saved in Studio: the Lighting service's properties and the
+	 * place's Atmosphere (none means no fog), with the controller's own post
+	 * effects neutral. Must run before anything changes Lighting.
+	 */
+	private captureStudio(): LightingPreset {
+		const white = new Color3(1, 1, 1);
+		const atmosphere = Lighting.FindFirstChildOfClass("Atmosphere");
+		return {
+			lighting: {
+				Ambient: Lighting.Ambient,
+				OutdoorAmbient: Lighting.OutdoorAmbient,
+				Brightness: Lighting.Brightness,
+				ClockTime: Lighting.ClockTime,
+				GeographicLatitude: Lighting.GeographicLatitude,
+				ColorShift_Top: Lighting.ColorShift_Top,
+				ColorShift_Bottom: Lighting.ColorShift_Bottom,
+				EnvironmentDiffuseScale: Lighting.EnvironmentDiffuseScale,
+				EnvironmentSpecularScale: Lighting.EnvironmentSpecularScale,
+				ExposureCompensation: Lighting.ExposureCompensation,
+			},
+			atmosphere: atmosphere
+				? {
+						Density: atmosphere.Density,
+						Offset: atmosphere.Offset,
+						Color: atmosphere.Color,
+						Decay: atmosphere.Decay,
+						Glare: atmosphere.Glare,
+						Haze: atmosphere.Haze,
+					}
+				: { Density: 0, Offset: 0, Color: white, Decay: white, Glare: 0, Haze: 0 },
+			colorCorrection: { Brightness: 0, Contrast: 0, Saturation: 0, TintColor: white },
+			bloom: { Intensity: 0, Size: 24, Threshold: 2 },
+			sunRays: { Intensity: 0, Spread: 1 },
+			depthOfField: { FarIntensity: 0, FocusDistance: 0, InFocusRadius: 50, NearIntensity: 0 },
+		};
+	}
+
+	/** Animate the top face of the place's Sky, or (undefined) restore it. */
+	private applySky(config: AnimatedSky | undefined): void {
+		const generation = ++this.skyGeneration;
+		const sky = this.placeSky;
+		if (sky === undefined) {
+			if (config) this.logger.Warn("Animated sky needs a Sky under Lighting in Studio; there is none");
+			return;
+		}
+		if (config === undefined || config.up.size() === 0) {
+			sky.SkyboxUp = this.placeSkyUp;
+			return;
+		}
+		sky.SkyboxUp = config.up[0];
+
+		// Load every frame up front so the loop doesn't flash blank while one downloads.
+		if (!this.preloaded.has(config)) {
+			this.preloaded.add(config);
+			task.spawn(() => ContentProvider.PreloadAsync([...config.up]));
+		}
+
+		const frameTime = 1 / math.max(config.fps, 1);
+		task.spawn(() => {
+			let frame = 0;
+			let elapsed = 0;
+			while (this.skyGeneration === generation) {
+				elapsed += task.wait(frameTime);
+				const steps = math.floor(elapsed / frameTime);
+				if (steps <= 0 || this.skyGeneration !== generation) continue;
+				elapsed -= steps * frameTime;
+				frame = (frame + steps) % config.up.size();
+				sky.SkyboxUp = config.up[frame];
+			}
+		});
 	}
 
 	private createEffects(): Effects {
 		const own = <T extends keyof CreatableInstances>(className: T, key: string): CreatableInstances[T] => {
 			const name = EFFECT_PREFIX + key;
-			for (const child of Lighting.GetChildren()) {
-				if (!child.IsA("PostEffect") || child.ClassName !== className || child.Name === name) continue;
-				child.Enabled = false;
-				this.logger.Info("Disabled existing {Class} {Name} so it doesn't stack", className, child.Name);
-			}
 			const existing = Lighting.FindFirstChild(name);
 			if (existing !== undefined && existing.ClassName === className) return existing as CreatableInstances[T];
 			const instance = new Instance(className);

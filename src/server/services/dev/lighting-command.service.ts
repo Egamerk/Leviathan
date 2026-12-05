@@ -9,6 +9,7 @@ import { registerDevCommand } from "./dev-commands";
  * attribute, which replicates):
  *   /lighting cathedral     force a preset (case-insensitive)
  *   /lighting off           back to zones
+ *   /ocean, /cathedral, ... shortcut: one command per preset
  */
 @Service()
 export class LightingCommandService implements OnStart {
@@ -28,5 +29,8 @@ export class LightingCommandService implements OnStart {
 			}
 			Workspace.SetAttribute(LightingOverrideAttribute, match);
 		});
+		for (const [name] of pairs(LightingPresets)) {
+			registerDevCommand(`/${name.lower()}`, () => Workspace.SetAttribute(LightingOverrideAttribute, name));
+		}
 	}
 }

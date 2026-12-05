@@ -4,6 +4,8 @@ import { FootstepsConfig, type FootprintProfile } from "shared/config/footsteps"
 export interface PrintParams {
 	/** Multiplier on the template's base size. */
 	scale: number;
+	/** Extra multiplier on the print's height only (landings). Default 1. */
+	heightScale?: number;
 	/** Part transparency at its strongest (1 - opacity). */
 	transparency: number;
 	/** 0..1, how far the colour goes from the surface towards the profile's shadow. */
@@ -38,22 +40,34 @@ export function landingImpact(fallSpeed: number): number | undefined {
 	return lerp(c.landingImpactMin, c.landingImpactMax, t);
 }
 
-/** How a print on this material looks at this impact, or undefined for no print. */
-export function printParams(profile: FootprintProfile | undefined, impact: number): PrintParams | undefined {
-	if (profile === undefined || impact < profile.minImpact) return undefined;
-	// How far above this material's threshold the impact is, so a hard floor
-	// that only just takes a print shows a faint one.
-	const t = alpha(impact, profile.minImpact, 1);
-	const strength = lerp(0.45, 1, t);
+/** How a print on this material looks at this impact. Every impact leaves one. */
+export function printParams(profile: FootprintProfile, impact: number): PrintParams {
+	const strength = lerp(0.45, 1, impact);
 	return {
 		scale: profile.size * lerp(0.85, 1.25, impact),
 		transparency: 1 - profile.opacity * strength,
-		darken: profile.darken * lerp(0.6, 1, t),
+		darken: profile.darken * lerp(0.6, 1, impact),
 		lifetime: profile.lifetime * lerp(0.5, 1.4, impact),
 	};
 }
 
-/** The profile for a material, or the default (none) when it isn't listed. */
-export function profileFor(material: Enum.Material): FootprintProfile | undefined {
+/**
+ * Size multiplier of a landing's single print, by fall speed (studs/s,
+ * positive): grows with the height fallen from. Linear in speed, which goes
+ * as the square root of the height, so big drops don't make giant prints.
+ */
+export function landingScale(fallSpeed: number): number {
+	const c = FootstepsConfig;
+	return lerp(c.landingScaleMin, c.landingScaleMax, alpha(fallSpeed, c.landingMinSpeed, c.landingMaxSpeed));
+}
+
+/** Height multiplier of a landing's print, by fall speed (studs/s, positive): harder hits leave taller prints. */
+export function landingHeight(fallSpeed: number): number {
+	const c = FootstepsConfig;
+	return lerp(c.landingHeightMin, c.landingHeightMax, alpha(fallSpeed, c.landingMinSpeed, c.landingMaxSpeed));
+}
+
+/** The profile for a material, or the default when it isn't listed. */
+export function profileFor(material: Enum.Material): FootprintProfile {
 	return FootstepsConfig.profiles[material.Name] ?? FootstepsConfig.defaultProfile;
 }
